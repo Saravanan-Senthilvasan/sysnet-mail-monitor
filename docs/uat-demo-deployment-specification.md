@@ -30,6 +30,7 @@ The frontend sends `/api` requests through the web server to the backend. The ba
 
 - Microsoft Graph subscriptions, per-mailbox delta reconciliation, Exchange Application RBAC validation, mailbox onboarding, and alert delivery are **not implemented yet**.
 - Entra sign-in and API JWT validation are implemented. A migration adds per-mailbox user/group grants with action permissions, and API routes filter mailbox data/actions using those grants.
+- A temporary username/password authentication mode exists only for local development (`APP_ENV=development`). It is not suitable for UAT or production; use Microsoft Entra for shared environments.
 - Grant provisioning/admin workflows are not implemented. Until mailbox grants are configured, protected API routes deny access; an Entra sign-in alone does not grant mail visibility.
 - Group grants currently require group IDs in the signed API access-token `groups` claim. Group-overage resolution is not implemented, so provision direct-user grants for now or complete and validate group-claim handling before relying on group grants.
 - Manual acknowledgement remains the required workflow. The app does not infer acknowledgement from Outlook activity or replies.

@@ -37,6 +37,8 @@ class EntraAuthenticationTests(unittest.TestCase):
 
     def setUp(self):
         self.environment = patch.dict(os.environ, {
+            "APP_ENV": "development",
+            "AUTH_MODE": "entra",
             "ENTRA_TENANT_ID": TENANT_ID,
             "ENTRA_API_AUDIENCE": API_AUDIENCE,
             "ENTRA_API_SCOPE": "access_as_user",
@@ -99,6 +101,58 @@ class EntraAuthenticationTests(unittest.TestCase):
             auth.get_current_user(f"Bearer {self.token(tid='99999999-2222-3333-4444-555555555555')}")
 
         self.assertEqual(raised.exception.status_code, 401)
+
+
+class LocalAuthenticationTests(unittest.TestCase):
+    def setUp(self):
+        self.environment = patch.dict(os.environ, {
+            "APP_ENV": "development",
+            "AUTH_MODE": "local",
+            "LOCAL_AUTH_USERNAME": "local.operator",
+            "LOCAL_AUTH_PASSWORD": "safe-local-password",
+            "LOCAL_AUTH_SIGNING_KEY": "a-local-development-signing-key-with-at-least-32-bytes",
+            "LOCAL_AUTH_DISPLAY_NAME": "Local Operator",
+        })
+        self.environment.start()
+
+    def tearDown(self):
+        self.environment.stop()
+
+    def test_local_credentials_issue_a_verified_token(self):
+        response = auth.issue_local_access_token("Local.Operator", "safe-local-password")
+        user = auth.get_current_user(f"Bearer {response['accessToken']}")
+
+        self.assertEqual(user["preferred_username"], "local.operator")
+        self.assertEqual(user["name"], "Local Operator")
+        self.assertEqual(user["tid"], auth.LOCAL_TENANT_ID)
+        self.assertEqual(user["groups"], [])
+        self.assertEqual(response["user"]["id"], user["oid"])
+
+    def test_rejects_invalid_local_credentials(self):
+        with self.assertRaises(HTTPException) as raised:
+            auth.issue_local_access_token("local.operator", "incorrect")
+
+        self.assertEqual(raised.exception.status_code, 401)
+
+    def test_rejects_tampered_local_access_token(self):
+        response = auth.issue_local_access_token("local.operator", "safe-local-password")
+        token = response["accessToken"]
+        tampered_token = f"{token[:-1]}{'A' if token[-1] != 'A' else 'B'}"
+
+        with self.assertRaises(HTTPException) as raised:
+            auth.get_current_user(f"Bearer {tampered_token}")
+
+        self.assertEqual(raised.exception.status_code, 401)
+
+    def test_local_auth_is_rejected_outside_development(self):
+        with patch.dict(os.environ, {"APP_ENV": "production"}):
+            with self.assertRaises(RuntimeError):
+                auth.get_auth_mode()
+
+    def test_local_auth_requires_a_long_signing_key(self):
+        with patch.dict(os.environ, {"LOCAL_AUTH_SIGNING_KEY": "too-short"}):
+            with self.assertRaises(RuntimeError):
+                auth.get_local_auth_settings()
 
 
 if __name__ == "__main__":

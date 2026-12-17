@@ -15,12 +15,15 @@ from sqlalchemy.orm import Session, joinedload
 from .authorization import MailboxAccess, resolve_mailbox_access
 from .auth import (
     audit_actor,
+    get_auth_mode,
     get_entra_settings,
+    get_local_auth_settings,
     get_current_user,
+    issue_local_access_token,
 )
 from .database import get_db
 from .models import AuditEvent, Delivery, Mailbox, utc_now
-from .schemas import AcknowledgeRequest, ReopenRequest
+from .schemas import AcknowledgeRequest, LocalLoginRequest, ReopenRequest
 from .workflow import WorkflowError, acknowledge_delivery, reopen_delivery
 
 
@@ -33,7 +36,10 @@ except ZoneInfoNotFoundError as error:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    get_entra_settings()
+    if get_auth_mode() == "entra":
+        get_entra_settings()
+    else:
+        get_local_auth_settings()
     if APP_ENV == "production":
         raise RuntimeError(
             "Production startup is disabled until Microsoft Graph ingestion, mailbox authorization, "
@@ -167,6 +173,13 @@ def live_health():
 def ready_health(session: Annotated[Session, Depends(get_db)]):
     session.execute(text("SELECT 1"))
     return {"status": "ready", "sourceMode": "unconfigured"}
+
+
+@app.post("/api/v1/auth/local/login")
+def local_login(body: LocalLoginRequest):
+    if get_auth_mode() != "local":
+        raise WorkflowError(404, "local_auth_unavailable", "Local sign-in is not enabled.")
+    return issue_local_access_token(body.username, body.password)
 
 
 @app.get("/api/v1/dashboard")

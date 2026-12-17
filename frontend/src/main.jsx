@@ -6,10 +6,17 @@ import './index.css'
 import App from './App.jsx'
 import SignInScreen from './components/SignInScreen.jsx'
 import { entraReady, msalConfig, setMsalInstance } from './auth/entra.js'
+import { localAuthEnabled } from './auth/local.js'
 
 const root = createRoot(document.getElementById('root'))
 
-if (!entraReady) {
+if (localAuthEnabled) {
+  root.render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+} else if (!entraReady) {
   root.render(<SignInScreen setupRequired />)
 } else {
   const msalInstance = new PublicClientApplication(msalConfig)

@@ -13,6 +13,7 @@ import AuditHistoryView from './components/AuditHistoryView.jsx'
 import SignInScreen from './components/SignInScreen.jsx'
 import { acknowledgeDelivery, getDashboard, getDeliveries, getHistory, reopenDelivery } from './api/mailMonitor.js'
 import { apiTokenRequest, loginRequest } from './auth/entra.js'
+import { getLocalAccount, localAuthEnabled, signInLocal, signOutLocal } from './auth/local.js'
 
 const initialClientTime = Date.now()
 const timestamp = (value) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -248,7 +249,7 @@ function MonitorApp({ account, onSignOut }) {
   </div>
 }
 
-function App() {
+function EntraApp() {
   const { instance, accounts, inProgress } = useMsal()
   const isAuthenticated = useIsAuthenticated()
   const account = instance.getActiveAccount() ?? accounts[0]
@@ -293,6 +294,38 @@ function App() {
   }
 
   return <MonitorApp account={account} onSignOut={signOut} />
+}
+
+function LocalAuthApp() {
+  const [account, setAccount] = useState(getLocalAccount)
+  const [signInError, setSignInError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const signIn = async (username, password) => {
+    setSignInError('')
+    setBusy(true)
+    try {
+      setAccount(await signInLocal(username, password))
+    } catch (error) {
+      setSignInError(error instanceof Error ? error.message : 'Local sign-in failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const signOut = () => {
+    signOutLocal()
+    setAccount(null)
+  }
+
+  if (!account) {
+    return <SignInScreen localMode onLocalSignIn={signIn} busy={busy} error={signInError} />
+  }
+  return <MonitorApp account={account} onSignOut={signOut} />
+}
+
+function App() {
+  return localAuthEnabled ? <LocalAuthApp /> : <EntraApp />
 }
 
 export default App

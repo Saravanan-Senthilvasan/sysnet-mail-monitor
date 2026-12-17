@@ -42,6 +42,10 @@ a { color: inherit; text-decoration: none; }
 .signin-button:hover { background: #104a7d; }.signin-button:disabled { opacity: .7; }
 .signin-card small { margin-top: 16px; color: #8794a5; font-size: .75rem; }
 .signin-error { width: 100%; margin: -7px 0 16px; border: 1px solid #f1d2d0; border-radius: 7px; padding: 11px 12px; color: #9c4546; background: #fff5f4; font-size: .82rem; line-height: 1.5; text-align: left; }
+.signin-form { width: 100%; display: grid; gap: 14px; text-align: left; }
+.signin-form label { display: grid; gap: 6px; color: #53647b; font-size: .82rem; font-weight: 650; }
+.signin-form input { width: 100%; min-height: 42px; border: 1px solid #dfe6ee; border-radius: 7px; padding: 0 11px; color: #29394e; background: #fff; }
+.signin-form input:focus { border-color: #75a8d7; }
 .topbar { height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 0 25px; background: var(--navy); color: #fff; position: relative; z-index: 20; box-shadow: 0 2px 9px rgb(5 26 52 / 18%); }
 .brand { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
 .brand-mark { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #d9eaff; background: linear-gradient(140deg, #2c6eae, #174c80); border: 1px solid rgb(208 230 255 / 18%); }

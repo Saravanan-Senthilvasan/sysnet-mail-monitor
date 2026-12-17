@@ -13,7 +13,8 @@ In PowerShell, from the repository root, create the Python environment and insta
 ```powershell
 Copy-Item backend\.env.example backend\.env
 Copy-Item frontend\.env.example frontend\.env
-# Configure Entra app IDs in both environment files; replace the local PostgreSQL password in backend\.env.
+# Configure PostgreSQL in backend\.env. For temporary local login, set AUTH_MODE=local
+# and VITE_AUTH_MODE=local, then set the local credentials in backend\.env.
 docker compose --env-file backend\.env up -d postgres
 python -m venv backend\.venv
 backend\.venv\Scripts\Activate.ps1
@@ -43,6 +44,16 @@ The API uses the PostgreSQL `mail_monitor` schema. Apply schema changes with Ale
 ## Configuration and release boundary
 
 The handover defines separate configured source mailboxes, independent message records per mailbox, and explicit acknowledgement by a named portal user. An Outlook reply does not acknowledge a delivery. The current backend models each delivery against its source mailbox and the UI retains the manual acknowledgement action.
+
+### Temporary local development login
+
+When an Entra tenant is not available, use the temporary local login only for development:
+
+1. In `backend/.env`, set `APP_ENV=development` and `AUTH_MODE=local`. Set `LOCAL_AUTH_USERNAME`, `LOCAL_AUTH_PASSWORD`, and `LOCAL_AUTH_SIGNING_KEY`; use a private password and a random signing key of at least 32 bytes. Generate a key with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+2. In `frontend/.env`, set `VITE_AUTH_MODE=local`. Entra values are not needed in this mode.
+3. Restart the API and Vite after changing either environment file. Bind the API to `127.0.0.1` and do not expose this mode to other users or networks.
+
+The local login issues a short-lived signed token and maps the configured username to a stable local-only identity; it does not use or require an Entra tenant UUID. **Mailbox grants are still enforced**. The local identity has no mailbox access until matching grants exist, and this mode does not add mailbox data or provide an authorization bypass. The local auth endpoint refuses to run unless `APP_ENV=development`; use Entra for UAT and production.
 
 ### Microsoft Entra setup
 

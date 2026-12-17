@@ -1,4 +1,5 @@
 import { InteractionRequiredAuthError } from '@azure/msal-browser'
+import { getLocalAccessToken, localAuthEnabled } from './local.js'
 
 const tenantId = import.meta.env.VITE_ENTRA_TENANT_ID?.trim() ?? ''
 const clientId = import.meta.env.VITE_ENTRA_CLIENT_ID?.trim() ?? ''
@@ -31,6 +32,7 @@ export function setMsalInstance(instance) {
 }
 
 export async function getApiAccessToken() {
+  if (localAuthEnabled) return getLocalAccessToken()
   if (!msalInstance) throw new Error('Microsoft Entra sign-in is not initialized.')
   const account = msalInstance.getActiveAccount() ?? msalInstance.getAllAccounts()[0]
   if (!account) throw new Error('Sign in with Microsoft Entra to continue.')

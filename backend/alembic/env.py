@@ -6,13 +6,13 @@ from alembic import context
 from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 
-from app import models
-from app.database import Base
-
-
 config = context.config
 fileConfig(config.config_file_name)
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+from app import models
+from app.database import Base
+
 
 database_url = os.getenv("DATABASE_URL")
 if not database_url:
