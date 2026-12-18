@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
@@ -53,6 +53,31 @@ class Mailbox(Base):
     ack_sla_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=900)
     deliveries: Mapped[list["Delivery"]] = relationship(back_populates="mailbox")
     grants: Mapped[list["MailboxGrant"]] = relationship(back_populates="mailbox")
+    sync_cursors: Mapped[list["GraphSyncCursor"]] = relationship(back_populates="mailbox")
+
+
+class GraphSyncCursor(Base):
+    __tablename__ = "graph_sync_cursors"
+    __table_args__ = (
+        CheckConstraint("folder_id <> ''", name="ck_graph_sync_cursor_folder_id"),
+        UniqueConstraint("mailbox_id", "folder_id", name="uq_graph_sync_cursor_mailbox_folder"),
+        Index("ix_graph_sync_cursor_enabled", "enabled", "mailbox_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    mailbox_id: Mapped[str] = mapped_column(
+        ForeignKey("mail_monitor.mailboxes.id", name="fk_graph_sync_cursors_mailbox_id"),
+        nullable=False,
+    )
+    folder_id: Mapped[str] = mapped_column(String(512), nullable=False)
+    folder_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    initial_sync_from: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    delta_link: Mapped[str | None] = mapped_column(Text())
+    last_successful_sync_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    last_error: Mapped[str | None] = mapped_column(String(1000))
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    mailbox: Mapped[Mailbox] = relationship(back_populates="sync_cursors")
 
 
 class MailboxGrant(Base):

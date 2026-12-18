@@ -9,7 +9,7 @@ const items = [
   { id: 'admin', label: 'Administration', icon: Settings2 },
 ]
 
-export default function Sidebar({ activeView, onNavigate, pendingCount, overdueCount, connectedCount, totalMailboxes, permissions = {} }) {
+export default function Sidebar({ activeView, onNavigate, pendingCount, overdueCount, connectedCount, totalMailboxes, sourceMode, permissions = {} }) {
   const fullyConnected = totalMailboxes > 0 && connectedCount === totalMailboxes
   const visibleItems = items.filter(({ id }) =>
     (!['dashboard', 'pending', 'mailboxes'].includes(id) || permissions.canViewMail || (id === 'dashboard' && permissions.canViewAggregate)) &&
@@ -29,7 +29,7 @@ export default function Sidebar({ activeView, onNavigate, pendingCount, overdueC
         ))}
       </nav>
       <div className="sidebar-bottom">
-        <div className={`sidebar-health ${fullyConnected ? '' : 'health-warning'}`}><span className="health-icon"><Activity size={15} /></span><div><b>{fullyConnected ? 'All connectors healthy' : 'Connectors not configured'}</b><span>{connectedCount} / {totalMailboxes} connected</span></div></div>
+        <div className={`sidebar-health ${fullyConnected ? '' : 'health-warning'}`}><span className="health-icon"><Activity size={15} /></span><div><b>{fullyConnected ? 'All connectors healthy' : sourceMode === 'unconfigured' ? 'Connectors not configured' : 'Connector sync issue'}</b><span>{connectedCount} / {totalMailboxes} connected</span></div></div>
         <div className="sidebar-version">SYSNET ONE <span>·</span> Operations Console</div>
       </div>
     </aside>

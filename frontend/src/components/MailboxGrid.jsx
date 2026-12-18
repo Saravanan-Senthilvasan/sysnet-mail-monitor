@@ -31,7 +31,7 @@ export default function MailboxGrid({ mailboxes, selectedId, onSelect }) {
     <div className="mailbox-grid">
       {filtered.map((mailbox) => {
         const status = mailbox.overdueCount ? 'overdue' : mailbox.pendingCount ? 'pending' : mailbox.healthStatus !== 'healthy' ? 'offline' : 'clear'
-        const statusText = status === 'clear' ? 'All clear' : status === 'overdue' ? 'SLA breached' : status === 'pending' ? 'Awaiting acknowledgement' : 'Not connected'
+        const statusText = status === 'clear' ? 'All clear' : status === 'overdue' ? 'SLA breached' : status === 'pending' ? 'Awaiting acknowledgement' : mailbox.healthStatus === 'error' ? 'Sync error' : 'Not connected'
         const StatusIcon = status === 'clear' ? Check : status === 'overdue' ? CircleAlert : status === 'pending' ? Mail : Unplug
         return <button key={mailbox.id} className={`mailbox-card state-${status} ${selectedId === mailbox.id ? 'chosen' : ''}`} aria-pressed={selectedId === mailbox.id} onClick={() => onSelect(mailbox.id)}>
           <div className="mailbox-card-top">
@@ -41,7 +41,7 @@ export default function MailboxGrid({ mailboxes, selectedId, onSelect }) {
           <span className="mailbox-name">{mailbox.name}</span>
           <span className="mailbox-email">{mailbox.email}</span>
           <div className="mailbox-card-foot"><span>{mailbox.category}</span><span className={`mail-count ${status}`}>{mailbox.pendingCount} pending{mailbox.overdueCount ? ` · ${mailbox.overdueCount} overdue` : ''}</span></div>
-          <div className="mailbox-health-line">{mailbox.healthStatus === 'healthy' ? `Last sync ${mailbox.lastSuccessfulSyncAt ? new Date(mailbox.lastSuccessfulSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'not reported'}` : <><AlertTriangle size={10} /> Provider connection not configured</>}</div>
+          <div className="mailbox-health-line">{mailbox.healthStatus === 'healthy' ? `Last sync ${mailbox.lastSuccessfulSyncAt ? new Date(mailbox.lastSuccessfulSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'not reported'}` : <><AlertTriangle size={10} /> {mailbox.healthStatus === 'error' ? 'Provider sync failed' : 'Provider connection not configured'}</>}</div>
         </button>
       })}
       {filtered.length === 0 && <div className="empty-state">No mailboxes match these filters.</div>}

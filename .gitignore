@@ -13,6 +13,7 @@ dist-ssr
 *.local
 backend/.venv
 backend/.env
+backend/.env.worker
 frontend/.env
 frontend/.env.*
 !frontend/.env.example

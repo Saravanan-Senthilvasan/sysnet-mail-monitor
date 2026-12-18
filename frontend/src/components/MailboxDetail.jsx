@@ -15,7 +15,7 @@ export default function MailboxDetail({ mailbox, emails, now, onAcknowledge, onO
       <div className="detail-title"><h2>{mailbox.name}</h2><span>{mailbox.email}</span></div>
       <div className="detail-badges"><span className="pending-count-badge">{pending.length} pending ({overdue} overdue)</span></div>
     </div>
-    {!connected && <div className="detail-health-warning"><Unplug size={13} /> Microsoft Graph synchronization is not configured for this mailbox.</div>}
+    {!connected && <div className="detail-health-warning"><Unplug size={13} /> {mailbox.healthStatus === 'error' ? `Microsoft Graph synchronization failed: ${mailbox.syncError ?? 'check worker logs for details.'}` : 'Microsoft Graph synchronization is not configured for this mailbox.'}</div>}
     <div className="detail-list-title"><div><h3>Pending emails</h3><span>{pending.length ? 'Oldest first · SLA uses saved due time' : 'You’re all caught up'}</span></div>{pending.length > 0 && <span className="detail-list-total">{pending.length} shown</span>}</div>
     {pending.length > 0 ? <div className="pending-list">
       {pending.map((email) => {
@@ -29,7 +29,7 @@ export default function MailboxDetail({ mailbox, emails, now, onAcknowledge, onO
       })}
     </div> : <div className="detail-clear"><span><ShieldCheck size={19} /></span><b>No pending emails</b><small>New messages will appear here after provider ingestion.</small></div>}
     <div className="summary-box">
-      <div className="summary-title"><span>Mailbox summary</span><span className={`connected-mark ${connected ? '' : 'not-connected'}`}>{connected ? <><i /> Connected</> : <><Unplug size={11} /> Not connected</>}</span></div>
+      <div className="summary-title"><span>Mailbox summary</span><span className={`connected-mark ${connected ? '' : 'not-connected'}`}>{connected ? <><i /> Connected</> : <><Unplug size={11} /> {mailbox.healthStatus === 'error' ? 'Sync error' : 'Not connected'}</>}</span></div>
       <div className="summary-metrics">
         <div><span>Received today</span><b>{mailbox.receivedToday}</b></div>
         <div><span>Pending</span><b className="metric-amber">{mailbox.pendingCount}</b></div>

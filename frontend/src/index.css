@@ -276,6 +276,7 @@ a { color: inherit; text-decoration: none; }
 .setting-warning-dot { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: #d3a13e; }
 .health-state { display: inline-flex; align-items: center; gap: 5px; font-size: 0.7rem; white-space: nowrap; }
 .health-state.warning { color: #a67932; }
+.health-state.healthy { color: #28775e; }
 .setting-status-dot { width: 6px; height: 6px; box-shadow: none; }
 .setting-foot-copy { margin-left: auto; color: #a0aab5; }
 .admin-mailboxes { overflow: hidden; }

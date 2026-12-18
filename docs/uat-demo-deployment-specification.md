@@ -1,11 +1,11 @@
 # SYSNET ONE Mail Monitoring Centre
 ## Internal UAT Deployment Specification
 
-**Status:** Initial sizing and deployment guidance; live mailbox integration is still in development  
+**Status:** Initial sizing and deployment guidance; Graph ingestion is implemented but not yet configured or approved for UAT
 **Scope:** Internal UAT for individually configured Microsoft 365 source mailboxes  
 **Last updated:** 17 December 2026
 
-> This specification follows the developer handover. It describes a future UAT deployment in the organization's private datacenter and is not a production-readiness approval. Entra sign-in and token validation are implemented; Microsoft Graph ingestion and grant provisioning are not.
+> This specification follows the developer handover. It describes a future UAT deployment in the organization's private datacenter and is not a production-readiness approval. Entra sign-in, token validation, and a configurable Microsoft Graph delta-sync worker are implemented; mailbox/grant provisioning and production controls are not.
 
 ## 1. What this deployment runs
 
@@ -13,6 +13,7 @@ The application has two independently deployable parts:
 
 - **Frontend:** React/Vite application, built into static files and served by an internal web server.
 - **Backend:** FastAPI service, which exposes the dashboard, mailbox, delivery, and audit APIs.
+- **Sync worker:** A separately run Python process that polls configured Graph folder delta cursors and writes delivery metadata to PostgreSQL.
 
 The frontend sends `/api` requests through the web server to the backend. The backend uses PostgreSQL under the `mail_monitor` schema. The intended connector monitors each approved source mailbox directly, with an independent identity and synchronization cursor per mailbox/folder. Each mailbox's provider message ID remains scoped to that mailbox. The selected display policy is metadata-only: do not retrieve or store message bodies, attachments, or full headers.
 
@@ -28,14 +29,17 @@ The frontend sends `/api` requests through the web server to the backend. The ba
 
 ### Current implementation boundary
 
-- Microsoft Graph subscriptions, per-mailbox delta reconciliation, Exchange Application RBAC validation, mailbox onboarding, and alert delivery are **not implemented yet**.
+- Per-mailbox/folder Graph delta reconciliation is implemented in a separate worker; Graph change notifications/subscriptions, Exchange Application RBAC validation, mailbox onboarding, and alert delivery are **not implemented yet**.
+- The worker requests only `id`, `subject`, `from`, `receivedDateTime`, `isRead`, and `webLink`; it does not fetch message bodies, attachments, or full headers. It uses immutable Graph message IDs, preserves pending deliveries if a message is removed from a folder, and stores each folder's opaque delta link in PostgreSQL.
+- An initial sync requires an explicit `initial_sync_from` timestamp per folder and filters the initial delta to that time. [Microsoft Graph's message delta documentation](https://learn.microsoft.com/en-us/graph/delta-query-messages) specifies a 5,000-message cap for this filter; validate the selected date and mailbox volume before onboarding. Do not assume the initial backfill is complete if the chosen range could exceed that cap.
+- Start exactly one worker instance. A PostgreSQL advisory lock refuses a concurrent worker; a worker failure is visible in mailbox health and sync logs.
 - Entra sign-in and API JWT validation are implemented. A migration adds per-mailbox user/group grants with action permissions, and API routes filter mailbox data/actions using those grants.
 - A temporary username/password authentication mode exists only for local development (`APP_ENV=development`). It is not suitable for UAT or production; use Microsoft Entra for shared environments.
 - Grant provisioning/admin workflows are not implemented. Until mailbox grants are configured, protected API routes deny access; an Entra sign-in alone does not grant mail visibility.
 - Group grants currently require group IDs in the signed API access-token `groups` claim. Group-overage resolution is not implemented, so provision direct-user grants for now or complete and validate group-claim handling before relying on group grants.
 - Manual acknowledgement remains the required workflow. The app does not infer acknowledgement from Outlook activity or replies.
 - Client-side exports were removed because the handover requires separately authorized and audited exports; no audited export endpoint is implemented.
-- The source no longer seeds or simulates messages. A freshly migrated database remains empty until the live connector is implemented and configured.
+- The source no longer seeds or simulates messages. A freshly migrated database remains empty until approved mailboxes and folder cursors are provisioned and the worker is configured.
 - The 15-minute SLA still requires business approval and a source-specific policy configuration.
 - `APP_ENV=production` deliberately prevents startup until Microsoft Graph integration, mailbox authorization, and operational controls are implemented.
 - No scale, availability, recovery-time, or recovery-point targets have been benchmarked or approved.
@@ -58,7 +62,7 @@ Internal reverse proxy / static web server
                               `-- FastAPI -> PostgreSQL (mail_monitor schema)
 ```
 
-The Vite development server (`npm run dev`, normally port 5173) is for development only; do not expose it as the UAT website. Build the frontend and serve its `dist/` output through the internal reverse proxy. Deploy only after per-mailbox Graph integration, mailbox grants, and Entra tenant/app configuration are complete; the application intentionally has no live mailbox data.
+The Vite development server (`npm run dev`, normally port 5173) is for development only; do not expose it as the UAT website. Build the frontend and serve its `dist/` output through the internal reverse proxy. Deploy only after mailbox cursors, mailbox grants, Graph permissions, and Entra tenant/app configuration are reviewed; the application has no seeded mailbox data.
 
 ### Suggested initial VM sizing
 
@@ -108,7 +112,7 @@ Node.js is required on the build workstation/CI runner. It is not required on th
 | TCP 80 | Office user networks -> reverse proxy | Optional; redirect to HTTPS only |
 | TCP 8000 | Local host only | FastAPI upstream; bind to `127.0.0.1`, not a user-facing interface |
 | TCP 5432 | API host -> PostgreSQL host only | Required for remote PostgreSQL; local Compose binds to loopback |
-| TCP 443 outbound | API host -> Microsoft identity platform | Required to retrieve Entra signing keys; users' browsers must also reach the organization's Entra sign-in endpoints |
+| TCP 443 outbound | API/worker host -> Microsoft identity platform and Graph | Required for Entra signing keys, ingestion-app tokens, and Microsoft Graph; users' browsers must also reach the organization's Entra sign-in endpoints |
 | SSH/management | Admin jump host -> VM | Restrict per datacenter policy |
 
 Do not allow office clients to access port 8000 directly or enable public internet ingress. Entra authentication does not replace internal network restrictions; restrict the HTTPS virtual host to approved office/VPN subnets and UAT users.
@@ -163,7 +167,9 @@ Notes:
 - Replace the example password with a unique local-only value, keeping `POSTGRES_PASSWORD` and the password in `DATABASE_URL` in sync. URL-encode reserved characters in the connection URL.
 - For shared UAT, supply a private PostgreSQL `DATABASE_URL` through the secret/environment manager; do not place a real password in this document or source control.
 - The runtime account requires no local database-file permissions when PostgreSQL is used.
-- Graph settings are not in the current `.env.example`; their configuration will be added with the connector implementation.
+- Configure `GRAPH_TENANT_ID`, `GRAPH_CLIENT_ID`, and `GRAPH_CLIENT_SECRET` for the worker using approved secret storage, separate from the API environment. The worker needs its own protected environment file (for example `/etc/sysnet-mail-monitor/worker.env`) containing those values and its PostgreSQL `DATABASE_URL`. `GRAPH_POLL_INTERVAL_SECONDS` defaults to 60 and cannot be lower than 10.
+- Use a separate ingestion app and Exchange Application RBAC to restrict access to only approved source mailboxes. The worker does not validate the tenant's Exchange RBAC policy; verify it administratively before enabling sync. Do not grant Graph access to the SPA or put the secret in any `VITE_` variable.
+- Add one enabled `graph_sync_cursors` row per approved mailbox/folder, with its Graph folder ID/name and approved `initial_sync_from` timestamp. Keep the date range within the Graph 5,000-message initial-filter limit; decide and validate historical backlog policy before use.
 
 ## 5. Build and deployment procedure
 
@@ -201,7 +207,7 @@ python -m pip install -r requirements.txt
 python -m alembic upgrade head
 ```
 
-For production-like UAT service management, provide `DATABASE_URL` from the protected environment file/secret manager before running the migration command. The migration creates the `mail_monitor` schema and required tables. Do not run `alembic downgrade` as a routine deployment or against data that must be retained.
+For production-like UAT service management, provide `DATABASE_URL` from the protected environment file/secret manager before running the migration command. The migration creates the `mail_monitor` schema and required tables, including durable Graph folder cursors. Do not run `alembic downgrade` as a routine deployment or against data that must be retained.
 
 Configure the API service manager (for example, systemd) with:
 
@@ -218,6 +224,14 @@ Configure the API service manager (for example, systemd) with:
 ```
 
 Keep the API bound to loopback and place it behind the internal reverse proxy. Use the organization's approved process to install, start, stop, and monitor the service.
+
+Configure a separate worker service with the same backend release and database, but a worker-only environment file containing the Graph credentials. Do not pass Graph credentials into the API process. Run one worker instance:
+
+```bash
+/opt/sysnet-mail-monitor/backend/.venv/bin/python -m app.graph_sync
+```
+
+The worker loads `backend/.env.worker` for local development; shared deployments should use the service manager's protected worker environment. Its PostgreSQL advisory lock prevents concurrent worker processes from advancing the same delta cursors.
 
 ### 5.3 Reverse proxy reference
 
@@ -261,7 +275,7 @@ curl -fsS http://127.0.0.1:8000/api/v1/health/ready
 curl -fsS https://sysnet-mail-uat.example.internal/api/v1/health/ready
 ```
 
-Expected readiness response includes `"status":"ready"` and `"sourceMode":"unconfigured"` until the Graph connector is implemented and configured. Verify dashboard access by signing in through the browser; API data endpoints require an Entra bearer token.
+Expected readiness response includes `"status":"ready"` and `"sourceMode":"unconfigured"` until enabled mailbox/folder cursors are provisioned; it reports `degraded` when configured sources have no healthy sync and `live` when at least one source is healthy. Verify dashboard access by signing in through the browser; API data endpoints require an Entra bearer token.
 
 ### UAT smoke-test checklist
 
@@ -269,7 +283,7 @@ Expected readiness response includes `"status":"ready"` and `"sourceMode":"uncon
 - [ ] Browser access uses HTTPS and is limited to the approved internal network.
 - [ ] Dashboard loads, and mailbox, pending, overdue, and history views return data.
 - [ ] Confirm the initial database contains no synthetic mailbox or delivery data.
-- [ ] After Graph integration is implemented, verify each approved mailbox's connection, folder coverage, provider IDs, and `receivedDateTime`.
+- [ ] Verify each approved Graph mailbox's connection, folder coverage, provider IDs, bounded initial-sync date, and source `receivedDateTime`; confirm the selected date range does not exceed Graph's 5,000-message filtered-delta limit.
 - [ ] Verify a user/group grant and a denied cross-mailbox request. Engineers acknowledge only in granted scope; only a supervisor grant allows reopen.
 - [ ] Confirm Outlook read, move, archive, or reply actions leave a delivery pending until an authorized portal user explicitly acknowledges it.
 - [ ] Confirm acknowledgement audit records contain the signed-in user's immutable Entra object ID and display identity.
@@ -291,7 +305,7 @@ Expected readiness response includes `"status":"ready"` and `"sourceMode":"uncon
 Before the application is ready for real-data UAT, complete and validate at least:
 
 1. Configure and validate Entra app registrations, API token validation, user/group mailbox grants, and denied cross-mailbox access.
-2. Microsoft Graph app-only connector for each approved mailbox, plus durable polling/reconciliation and credential management.
+2. Configure and test the implemented Microsoft Graph app-only worker for each approved mailbox, including durable polling/reconciliation and worker-only credential management.
 3. Configure and test Exchange Online Application RBAC for the exact approved mailbox scope; verify allowed and denied mailbox access.
 4. Approved, versioned SLA policy per source mailbox and the escalation/notification workflow.
 5. PostgreSQL migrations, retention, backup/restore, and UAT concurrency testing.

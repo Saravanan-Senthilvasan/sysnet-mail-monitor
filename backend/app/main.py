@@ -22,7 +22,7 @@ from .auth import (
     issue_local_access_token,
 )
 from .database import get_db
-from .models import AuditEvent, Delivery, Mailbox, utc_now
+from .models import AuditEvent, Delivery, GraphSyncCursor, Mailbox, utc_now
 from .schemas import AcknowledgeRequest, LocalLoginRequest, ReopenRequest
 from .workflow import WorkflowError, acknowledge_delivery, reopen_delivery
 
@@ -79,6 +79,13 @@ def _mailbox_data(session: Session, mailbox: Mailbox, now: datetime) -> dict:
     pending = [delivery for delivery in deliveries if delivery.status == "pending"]
     overdue = [delivery for delivery in pending if delivery.due_at.replace(tzinfo=timezone.utc) <= now]
     oldest = min((delivery.received_at for delivery in pending), default=None)
+    sync_errors = session.scalars(
+        select(GraphSyncCursor.last_error).where(
+            GraphSyncCursor.mailbox_id == mailbox.id,
+            GraphSyncCursor.enabled.is_(True),
+            GraphSyncCursor.last_error.is_not(None),
+        )
+    ).all()
     return {
         "id": mailbox.id,
         "name": mailbox.name,
@@ -88,6 +95,7 @@ def _mailbox_data(session: Session, mailbox: Mailbox, now: datetime) -> dict:
         "enabled": mailbox.enabled,
         "healthStatus": mailbox.health_status,
         "lastSuccessfulSyncAt": _iso(mailbox.last_successful_sync_at),
+        "syncError": sync_errors[0] if sync_errors else None,
         "ackSlaSeconds": mailbox.ack_sla_seconds,
         "pendingCount": len(pending),
         "overdueCount": len(overdue),
@@ -152,6 +160,23 @@ def _require_mailbox_scope(scope: MailboxAccess) -> set[str]:
     return scope.view_ids
 
 
+def _source_mode(session: Session, mailbox_ids: set[str], connected_count: int) -> str:
+    if not mailbox_ids:
+        return "unconfigured"
+    configured_count = session.scalar(
+        select(func.count()).select_from(GraphSyncCursor).join(
+            Mailbox, GraphSyncCursor.mailbox_id == Mailbox.id
+        ).where(
+            GraphSyncCursor.mailbox_id.in_(mailbox_ids),
+            GraphSyncCursor.enabled.is_(True),
+            Mailbox.enabled.is_(True),
+        )
+    )
+    if not configured_count:
+        return "unconfigured"
+    return "live" if connected_count else "degraded"
+
+
 def _require_delivery_grant(
     session: Session,
     delivery_id: str,
@@ -172,7 +197,22 @@ def live_health():
 @app.get("/api/v1/health/ready")
 def ready_health(session: Annotated[Session, Depends(get_db)]):
     session.execute(text("SELECT 1"))
-    return {"status": "ready", "sourceMode": "unconfigured"}
+    configured = session.scalar(
+        select(func.count()).select_from(GraphSyncCursor).join(
+            Mailbox, GraphSyncCursor.mailbox_id == Mailbox.id
+        ).where(
+            GraphSyncCursor.enabled.is_(True),
+            Mailbox.enabled.is_(True),
+        )
+    )
+    healthy = session.scalar(
+        select(func.count()).select_from(Mailbox).where(
+            Mailbox.enabled.is_(True),
+            Mailbox.health_status == "healthy",
+        )
+    )
+    source_mode = "live" if healthy else "degraded" if configured else "unconfigured"
+    return {"status": "ready", "sourceMode": source_mode}
 
 
 @app.post("/api/v1/auth/local/login")
@@ -221,7 +261,7 @@ def dashboard(
     return {
         "serverTime": _iso(now),
         "reportTimezone": str(REPORT_TIMEZONE),
-        "sourceMode": "unconfigured",
+        "sourceMode": _source_mode(session, scoped_mailbox_ids, connected_count),
         "totalMailboxes": len(scoped_mailbox_ids),
         "connectedMailboxes": connected_count,
         "identityConfigured": get_entra_settings() is not None,
